@@ -75,7 +75,10 @@ export async function externalPost(
   body: unknown,
   timeoutMs: number,
 ): Promise<{ ok: true; httpStatus: number; json: unknown } | { ok: false; message: string }> {
-  if (env().DEMO_MODE) return demoExternal(url, body);
+  // Demo mode never fetches a bill. The list of card issuers is public reference data (the request
+  // names only the bill category), so it still comes from the real biller service when one is set.
+  const billerList = url === env().BBPS_BILLERS_URL && /^https?:/i.test(url);
+  if (env().DEMO_MODE && !billerList) return demoExternal(url, body);
   try {
     const res = await fetch(url, {
       method: 'POST',

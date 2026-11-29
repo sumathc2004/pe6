@@ -51,6 +51,7 @@ All routes live under `/api` (Next.js Route Handlers in `src/app/api`). Requests
 | `/api/bank-accounts/verify` | POST `{accountNumber, ifsc}` (charged to own wallet) | user |
 | `/api/transfers` | GET `?fromDate&toDate[&walletId]`, POST `{senderId, bankAccountId, amount, pin}` | user |
 | `/api/transfers/today` | GET | user |
+| `/api/transfers/eligibility` | GET — today's remaining payout (`Pg/PayoutEligibleToday`); `POST /api/transfers` refuses anything above it | user |
 | `/api/ledger` | GET `?fromDate&toDate[&walletId]` | user |
 | **Card collection (PG)** | | |
 | `/api/pg/gateways` | GET (mapped to own wallet) | user |

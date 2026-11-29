@@ -19,6 +19,7 @@ export const qk = {
   allBankAccounts: ['bank-accounts', 'all'] as const,
   bankAccounts: (mobile: string) => ['bank-accounts', mobile] as const,
   todayTransfers: ['transfers', 'today'] as const,
+  payoutEligibility: ['transfers', 'eligibility'] as const,
   ledger: (walletId: number | null, from: string, to: string) => ['ledger', walletId, from, to] as const,
   gateways: ['pg', 'gateways'] as const,
   billers: ['bbps', 'billers'] as const,

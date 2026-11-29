@@ -1,12 +1,14 @@
 import 'server-only';
 import { masterClientId } from '@/server/config/env';
-import { badGateway, badRequest, notFound } from '@/server/http/errors';
+import { badGateway, badRequest, conflict, notFound } from '@/server/http/errors';
+import { once } from '@/server/cache/memory-cache';
+import { rupees } from '@/lib/format';
 import { firstOf, rowsOf, fields } from '@/server/http/fields';
 import { remotePost } from '@/server/http/remote-api';
-import { oneRowPerAccount, toBank, toBankAccount, toImpsTransfer, toSender } from '@/server/mappers/imps.mapper';
+import { oneRowPerAccount, toBank, toBankAccount, toImpsTransfer, toPayoutEligibility, toSender } from '@/server/mappers/imps.mapper';
 import { toLedgerEntry } from '@/server/mappers/wallet.mapper';
 import { isoDateInZone } from '@/server/time';
-import type { Bank, BankAccount, BankVerification, ImpsTransfer, Sender } from '@/types/imps';
+import type { Bank, BankAccount, BankVerification, ImpsTransfer, PayoutEligibility, Sender } from '@/types/imps';
 import type { LedgerEntry } from '@/types/wallet';
 import { listCustomers } from './customer.service';
 import { getWalletCredentials } from './wallet.service';
@@ -103,6 +105,20 @@ export async function verifyBankAccount(walletId: number, accountNumber: string,
 
 // ── Transfers & reports ───────────────────────────────────────────────────
 
+/** How much this wallet may still send today. Fails loudly when the limit cannot be read. */
+export async function payoutEligibility(walletId: number): Promise<PayoutEligibility> {
+  const result = await remotePost('Pg/PayoutEligibleToday', { Client_ID: masterClientId(), walletId });
+  const eligibility = result.ok ? toPayoutEligibility(result.data) : null;
+  if (!eligibility) throw badGateway(result.ok ? null : result.message, "Could not check today's payout limit. Please try again.");
+  return eligibility;
+}
+
+/**
+ * Sends money, but never more than today's remaining eligible amount: the limit is read fresh from
+ * the payments service just before the transfer, whatever the browser showed. If it cannot be read,
+ * nothing is sent. One transfer per wallet runs at a time, so two quick requests cannot both be
+ * measured against the same remaining amount.
+ */
 export async function sendImps(
   customerId: number,
   input: { senderId: number; bankAccountId: number; amount: number; pin: string },
@@ -110,18 +126,26 @@ export async function sendImps(
   const wallet = await getWalletCredentials(customerId);
   if (input.amount > wallet.currentBalance) throw badRequest('Insufficient balance.');
 
-  const result = await remotePost<number>('Transaction/Insert', {
-    client_ID: masterClientId(),
-    walletId: wallet.walletId,
-    senderId: input.senderId,
-    bankAccountId: input.bankAccountId,
-    amount: input.amount,
-    username: wallet.username,
-    password: wallet.password,
-    passpin: input.pin,
+  const run = await once(`imps:${wallet.walletId}`, async () => {
+    const { remainingToday } = await payoutEligibility(wallet.walletId);
+    if (remainingToday <= 0) throw badRequest('No payout is available today, so this transfer was not sent.');
+    if (input.amount > remainingToday) throw badRequest(`You can send up to ${rupees(remainingToday)} today.`);
+
+    const result = await remotePost<number>('Transaction/Insert', {
+      client_ID: masterClientId(),
+      walletId: wallet.walletId,
+      senderId: input.senderId,
+      bankAccountId: input.bankAccountId,
+      amount: input.amount,
+      username: wallet.username,
+      password: wallet.password,
+      passpin: input.pin,
+    });
+    if (!result.ok) throw badGateway(result.message, 'The transfer did not go through.');
+    return { message: 'Transfer submitted.', transactionId: result.data };
   });
-  if (!result.ok) throw badGateway(result.message, 'The transfer did not go through.');
-  return { message: 'Transfer submitted.', transactionId: result.data };
+  if (run.busy) throw conflict('A transfer from this wallet is already being processed.');
+  return run.result;
 }
 
 export async function transferReport(walletId: number, fromDate: string, toDate: string): Promise<ImpsTransfer[]> {

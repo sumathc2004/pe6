@@ -41,7 +41,7 @@ Set **`PG_REDIRECT_BASE_URL`** in production (e.g. `https://pay.example.com`) so
 
 ## Demo mode
 
-Set `DEMO_MODE=true` in `.env.local` to run the whole portal on built-in sample data — no remote API is contacted (`src/server/demo/demo-remote.ts`). All sample records belong to `MASTER_CLIENT_ID`. Sign in with a mobile number as both login ID and password: admin `9902820080`, retailers `9876500001`–`9876500003`, distributor `9876500004`; every wallet PIN is `1234`. Data lives in memory and resets when the server restarts. Keep it `false` in production.
+Set `DEMO_MODE=true` in `.env.local` to run the portal without the payments API (`src/server/demo/demo-remote.ts`). It starts empty, with one sign-in account: login ID and password `9902820080`, an Admin of `MASTER_CLIENT_ID` with a ₹0 wallet and PIN `1234`. Customers the admin adds (with a wallet) sign in with their mobile number as both login ID and password. The one outside call is the public list of card issuers from `BBPS_BILLERS_URL`; bills cannot be fetched or paid. Data lives in memory and resets when the server restarts. Keep it `false` in production.
 ## Project structure
 
 ```

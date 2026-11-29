@@ -28,5 +28,6 @@ export function useMoneyMoved() {
     qc.invalidateQueries({ queryKey: ['ledger'] });
     qc.invalidateQueries({ queryKey: ['customers'] });
     qc.invalidateQueries({ queryKey: qk.todayTransfers });
+    qc.invalidateQueries({ queryKey: qk.payoutEligibility });
   }, [qc]);
 }

@@ -1,7 +1,7 @@
 import 'server-only';
 import { fields } from '@/server/http/fields';
 import type { AdminImpsRow } from '@/types/admin';
-import type { Bank, BankAccount, ImpsTransfer, Sender } from '@/types/imps';
+import type { Bank, BankAccount, ImpsTransfer, PayoutEligibility, Sender } from '@/types/imps';
 
 export function toSender(raw: unknown): Sender {
   const f = fields(raw);
@@ -73,5 +73,21 @@ export function toAdminImpsRow(raw: unknown): AdminImpsRow {
     customerName: f.str('customerName'),
     retailerMobile: null,
     storeName: null,
+  };
+}
+
+/**
+ * Null when the answer carries no readable `remainingToday` — an unknown limit must never be
+ * mistaken for a limit of zero, and never for no limit at all.
+ */
+export function toPayoutEligibility(raw: unknown): PayoutEligibility | null {
+  const f = fields(raw);
+  const remainingToday = f.num('remainingToday');
+  if (remainingToday === null) return null;
+  return {
+    totalEligiblePgToday: f.amount('totalEligiblePgToday'),
+    consumedToday: f.amount('consumedToday'),
+    remainingToday,
+    eligibleTxnCount: f.int('eligibleTxnCount'),
   };
 }

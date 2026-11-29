@@ -8,6 +8,7 @@ import { dateTime, rupees } from '@/lib/format';
 import { MAX_IMPS_AMOUNT } from '@/lib/validation/schemas';
 import { PATTERNS, sanitizeAmount } from '@/lib/validation/patterns';
 import { Button } from '@/components/ui/button';
+import { RefreshButton } from '@/components/ui/refresh-button';
 import { Alert } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
 import { useSession } from '@/features/auth/session-context';
@@ -17,12 +18,16 @@ import type { BankAccount, Sender } from '@/types/imps';
 import { BankAccountCard } from './bank-account-card';
 import { ReceiptDialog } from './receipt-dialog';
 import { downloadImpsReceipt, shareImpsReceipt, type ImpsReceipt } from './receipt';
+import { usePayoutEligibility } from './use-payout-eligibility';
 
 // Browsers fill saved passwords into fields even with autocomplete="off". These start read-only
 // (autofill skips read-only fields) and become editable the moment they are focused.
 const unlock = (e: FocusEvent<HTMLInputElement>) => e.currentTarget.removeAttribute('readonly');
 
-/** Amount + PIN for one chosen account, and the receipt once it has gone. */
+/**
+ * Amount + PIN for one chosen account, and the receipt once it has gone. An amount above today's
+ * remaining eligible payout cannot be sent (the server enforces the same limit).
+ */
 export function TransferPanel({ sender, account }: { sender: Sender; account: BankAccount }) {
   const { user } = useSession();
   const wallet = useWallet();
@@ -38,6 +43,14 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
   const rate = wallet.data?.payoutCharges ?? user.payoutCharges;
   // Informational: the amount times this wallet's payout-charge rate, as they type.
   const charge = Number(amount || 0) * Number(rate || 0);
+
+  const eligibility = usePayoutEligibility();
+  // Null until it is known: an unread limit blocks sending, it never means "no limit".
+  const remaining = eligibility.isError ? null : (eligibility.data?.remainingToday ?? null);
+  const nothingToday = remaining !== null && remaining <= 0;
+  const overLimit = remaining !== null && remaining > 0 && Number(amount || 0) > remaining;
+  const limitError = overLimit ? `Only ${rupees(remaining)} can be sent today.` : undefined;
+  const blocked = remaining === null || nothingToday || overLimit;
 
   const send = useMutation({
     mutationFn: (value: number) => api.post<{ transactionId: number | null }>('/api/transfers', { senderId: sender.id, bankAccountId: account.id, amount: value, pin }),
@@ -61,7 +74,11 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
       setPin('');
       moneyMoved();
     },
-    onError: (err) => setErrors({ form: errorMessage(err) }),
+    onError: (err) => {
+      setErrors({ form: errorMessage(err) });
+      // The limit may have moved since the page read it.
+      void eligibility.refetch();
+    },
   });
 
   const submit = (e: FormEvent) => {
@@ -71,6 +88,8 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
     if (!amount || !Number.isFinite(value) || value <= 0) found.amount = 'Enter a valid amount.';
     else if (value > MAX_IMPS_AMOUNT) found.amount = `Amount cannot exceed ${rupees(MAX_IMPS_AMOUNT, 0)}.`;
     else if (balance !== null && value > balance) found.amount = 'Insufficient balance.';
+    else if (remaining !== null && value > remaining) found.amount = `Only ${rupees(remaining)} can be sent today.`;
+    if (remaining === null) found.form = "Today's payout limit has not been checked yet, so nothing was sent.";
     if (!PATTERNS.transferPin.test(pin)) found.pin = 'Enter your 4-6 digit PIN.';
     setErrors(found);
     if (Object.keys(found).length === 0) send.mutate(value);
@@ -78,10 +97,23 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
 
   return (
     <div className="space-y-4">
-      <BankAccountCard account={account} selected />
+      {/* On short laptop screens this repeat gives up its room: the same account is highlighted on the left. */}
+      <div className="lg:[@media(max-height:760px)]:hidden">
+        <BankAccountCard account={account} selected />
+      </div>
       <form onSubmit={submit} className="space-y-4" noValidate autoComplete="off">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Amount" error={errors.amount} hint={amount && Number.isFinite(charge) ? `Payout charges ${rupees(charge)}` : `Up to ${rupees(MAX_IMPS_AMOUNT, 0)}`}>
+          <Field
+            label="Amount"
+            error={limitError ?? errors.amount}
+            hint={
+              amount && Number.isFinite(charge)
+                ? `Payout charges ${rupees(charge)}`
+                : remaining !== null
+                  ? `Up to ${rupees(Math.min(remaining, MAX_IMPS_AMOUNT))} today`
+                  : `Up to ${rupees(MAX_IMPS_AMOUNT, 0)}`
+            }
+          >
             {(p) => (
               <Input
                 {...p}
@@ -97,7 +129,10 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
                 value={amount}
                 onChange={(e) => {
                   const v = sanitizeAmount(e.target.value);
-                  if (v !== null && (v === '' || Number(v) <= MAX_IMPS_AMOUNT)) setAmount(v);
+                  if (v !== null && (v === '' || Number(v) <= MAX_IMPS_AMOUNT)) {
+                    setAmount(v);
+                    setErrors((current) => ({ ...current, amount: undefined, form: undefined }));
+                  }
                 }}
               />
             )}
@@ -123,6 +158,32 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
             )}
           </Field>
         </div>
+        <section className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2" aria-label="Today's eligible payout">
+          <div className="flex items-center gap-3">
+            {eligibility.isError ? (
+              <p role="alert" className="min-w-0 flex-1 text-[12.5px] font-semibold text-rose-600">
+                {eligibility.error.message}
+              </p>
+            ) : (
+              <dl className="grid min-w-0 flex-1 grid-cols-3 gap-2" title={eligibility.data ? `From ${eligibility.data.eligibleTxnCount} eligible PG transaction(s) today` : undefined}>
+                {(
+                  [
+                    ['Eligible PG today', eligibility.data?.totalEligiblePgToday, false],
+                    ['Sent today', eligibility.data?.consumedToday, false],
+                    ['Can send', remaining ?? undefined, true],
+                  ] as const
+                ).map(([label, value, strong]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="truncate text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase">{label}</dt>
+                    <dd className={strong ? 'text-[14px] font-bold text-ink-900 tabular' : 'text-[13px] font-semibold text-slate-600 tabular'}>{value === undefined ? '…' : rupees(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <RefreshButton onRefresh={() => eligibility.refetch()} title="Check again" className="size-7 shrink-0" iconClassName="[&_svg]:size-3.5" />
+          </div>
+        </section>
+        {nothingToday && <Alert tone="warning">No payout is available today, so money cannot be sent from this wallet.</Alert>}
         {errors.form && <Alert tone="danger">{errors.form}</Alert>}
         {receipt && !send.isPending && (
           <Alert
@@ -145,7 +206,7 @@ export function TransferPanel({ sender, account }: { sender: Sender; account: Ba
             {rupees(receipt.amount)} to {receipt.accountHolderName}.
           </Alert>
         )}
-        <Button type="submit" size="lg" block loading={send.isPending}>
+        <Button type="submit" size="lg" block loading={send.isPending} disabled={blocked}>
           <CheckCircle2 className="size-4.5" /> {amount ? `Send ${rupees(Number(amount))}` : 'Send money'}
         </Button>
       </form>

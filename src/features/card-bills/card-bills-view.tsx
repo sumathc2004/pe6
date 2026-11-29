@@ -109,7 +109,7 @@ export function CardBillsView() {
                 </div>
               )}
               {billers.isError && <Alert tone="danger">{billers.error.message}</Alert>}
-              {billers.isSuccess && visible.length === 0 && <EmptyState icon={<CreditCard />} title={`No bank matches “${query.trim()}”`} />}
+              {billers.isSuccess && visible.length === 0 && <EmptyState icon={<CreditCard />} title={query.trim() ? `No bank matches “${query.trim()}”` : 'No banks are available right now.'} />}
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {visible.map((b) => (
                   <button key={b.billerId} type="button" onClick={() => choose(b)} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:border-brand-300 hover:shadow-card">

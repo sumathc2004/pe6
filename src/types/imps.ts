@@ -41,3 +41,11 @@ export interface ImpsTransfer {
   senderName: string;
   senderMobile: string;
 }
+
+/** Today's payout allowance for a wallet (Pg/PayoutEligibleToday). Only `remainingToday` can be sent. */
+export interface PayoutEligibility {
+  totalEligiblePgToday: number;
+  consumedToday: number;
+  remainingToday: number;
+  eligibleTxnCount: number;
+}

@@ -21,6 +21,7 @@ import { AddBankAccountForm } from './add-bank-account-form';
 import { BankAccountCard } from './bank-account-card';
 import { TodayTransfers } from './today-transfers';
 import { TransferPanel } from './transfer-panel';
+import { usePayoutEligibility } from './use-payout-eligibility';
 
 type Step = 'lookup' | 'register' | 'sender';
 
@@ -32,6 +33,7 @@ export function ImpsView() {
   const qc = useQueryClient();
   const goBack = useBack();
   const wallet = useWallet();
+  const eligibility = usePayoutEligibility();
   const [step, setStep] = useState<Step>('lookup');
   const [mobile, setMobile] = useState('');
   const [mobileError, setMobileError] = useState<string | null>(null);
@@ -108,10 +110,18 @@ export function ImpsView() {
         description="Instant bank transfers from your wallet to a verified beneficiary."
         onBack={back}
         actions={
-          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 shadow-card">
-            <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Available</span>
-            <span className="text-[15px] font-extrabold text-ink-900 tabular">{rupees(wallet.data?.currentBalance)}</span>
-          </div>
+          <>
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 shadow-card">
+              <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Available</span>
+              <span className="text-[15px] font-extrabold text-ink-900 tabular">{rupees(wallet.data?.currentBalance)}</span>
+            </div>
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 shadow-card" title={eligibility.isError ? eligibility.error.message : "Today's remaining eligible payout"}>
+              <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Can send today</span>
+              <span className="text-[15px] font-extrabold text-ink-900 tabular">
+                {eligibility.isError ? 'Unavailable' : eligibility.data ? rupees(eligibility.data.remainingToday) : '…'}
+              </span>
+            </div>
+          </>
         }
       />
 

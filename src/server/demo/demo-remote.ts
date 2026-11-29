@@ -5,7 +5,8 @@ import { env } from '@/server/config/env';
 
 /**
  * DEMO MODE — a self-contained stand-in for the remote payments API, switched on with
- * DEMO_MODE=true. Nothing leaves this machine: every `remotePost` / `externalPost` is answered
+ * DEMO_MODE=true. No account or payment data leaves this machine (the one outside call is the public
+ * list of card issuers, see server/http/remote-api.ts): every other `remotePost` / `externalPost` is answered
  * from the in-memory data below, in the remote's own wire format, so every page, mapper and
  * service runs unchanged. State lives for the life of the server process (restart = fresh data).
  *
@@ -317,6 +318,16 @@ export function demoRemote(path: string, body: Row = {}): Reply {
       const row = recordImps(s, w, Number(b.amount), 'SUCCESS', nowStamp(), acct, snd);
       return ok(row.Id, 'Transfer submitted');
     }
+    case 'pg/payouteligibletoday': {
+      // Computed from today's real activity in the demo store: successful collections (less charges) minus transfers.
+      const today = isoDateInZone();
+      const mine = (r: Row) => r.walletId === Number(b.walletId) && String(r.createdTime).slice(0, 10) === today;
+      const collected = s.pg.filter((r) => mine(r) && r.status === 'SUCCESS');
+      const total = collected.reduce((t, r) => t + Number(r.amount) - Number(r.charges), 0);
+      const used = sum(s.imps.filter((r) => mine(r) && r.status === 'SUCCESS'), 'amount');
+      const round = (n: number) => Math.round(n * 100) / 100;
+      return ok({ totalEligiblePgToday: round(total), consumedToday: round(used), remainingToday: round(Math.max(0, total - used)), eligibleTxnCount: collected.length });
+    }
     case 'transaction/report':
       return ok(newestFirst(byDate(forWallet(s.imps, b.walletId), b)));
     case 'admin/impstransferreport':
@@ -546,5 +557,5 @@ export function demoExternal(url: string, body: any): { ok: true; httpStatus: nu
   }
   // No bill is ever invented: with no biller service connected there is nothing to fetch.
   void body;
-  return { ok: true, httpStatus: 200, json: { status: false, message: 'No biller service is connected, so no bill can be fetched.', data: null } };
+  return { ok: true, httpStatus: 200, json: { status: false, message: 'Demo mode: bills cannot be fetched or paid. Switch to live mode to pay a real bill.', data: null } };
 }

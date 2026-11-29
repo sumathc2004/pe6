@@ -66,7 +66,8 @@ export async function listBillers(category = 'credit-card'): Promise<Biller[]> {
   const billers = rowsOf(envelope.data)
     .map(toBiller)
     .sort((a, b) => a.billerName.localeCompare(b.billerName, undefined, { sensitivity: 'base' }));
-  cache.set(key, billers, HOUR);
+  // An empty list is a failed lookup, not "no banks" — so it is not kept.
+  if (billers.length > 0) cache.set(key, billers, HOUR);
   return billers;
 }
 
